@@ -15,7 +15,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 
+import static ru.practicum.moviehub.http.HttpConstants.*;
+
 public class MoviesHandler extends BaseHttpHandler {
+
     private final MoviesStore store;
     private final Gson gson = new GsonBuilder()
             .disableHtmlEscaping()
@@ -32,70 +35,74 @@ public class MoviesHandler extends BaseHttpHandler {
         String query = ex.getRequestURI().getQuery();
 
         try {
-            if (path.equals("/movies") && method.equalsIgnoreCase("GET")) {
-                if (query != null && query.startsWith("year=")) {
-                    int year = Integer.parseInt(query.split("=")[1]);
-                    List<Movie> moviesByYear = store.getByYear(year);
-                    sendJson(ex, 200, gson.toJson(moviesByYear));
+            if (path.equals(MOVIES_PATH)) {
+
+                if (method.equalsIgnoreCase(GET)) {
+                    if (query != null && query.startsWith(YEAR_QUERY_PARAM + "=")) {
+                        int year = Integer.parseInt(query.split("=")[1]);
+                        sendJson(ex, OK, gson.toJson(store.getByYear(year)));
+                    } else {
+                        sendJson(ex, OK, gson.toJson(store.getAll()));
+                    }
+                } else if (method.equalsIgnoreCase(POST)) {
+                    InputStream is = ex.getRequestBody();
+                    String body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
+                    JsonObject json = JsonParser.parseString(body).getAsJsonObject();
+
+                    if (!json.has("title") || json.get("title").getAsString().isBlank()) {
+                        ErrorResponse error = new ErrorResponse(
+                                "Validation Failed",
+                                List.of("Поле 'title' не должно быть пустым")
+                        );
+                        sendJson(ex, UNPROCESSABLE_ENTITY, gson.toJson(error));
+                        return;
+                    }
+                    int year = json.has("year") ? json.get("year").getAsInt() : 0;
+                    Movie movie = store.add(json.get("title").getAsString(), year);
+                    sendJson(ex, OK, gson.toJson(movie));
+
                 } else {
-                    sendJson(ex, 200, gson.toJson(store.getAll()));
+                    ex.sendResponseHeaders(METHOD_NOT_ALLOWED, -1);
                 }
-            } else if (path.equals("/movies") && method.equalsIgnoreCase("POST")) {
-                InputStream is = ex.getRequestBody();
-                String body = new String(is.readAllBytes(), StandardCharsets.UTF_8);
-                JsonObject json = JsonParser.parseString(body).getAsJsonObject();
-
-                if (!json.has("title") || json.get("title").getAsString().isBlank()) {
-                    ErrorResponse error = new ErrorResponse(
-                            "Validation Failed",
-                            List.of("Поле 'title' не должно быть пустым")
-                    );
-                    sendJson(ex, 422, gson.toJson(error));
-                    return;
-                }
-
-                int year = json.has("year") ? json.get("year").getAsInt() : 0;
-                Movie movie = store.add(json.get("title").getAsString(), year);
-                sendJson(ex, 201, gson.toJson(movie));
-
-            } else if (path.matches("/movies/\\d+")) {
+                return;
+            }
+            if (path.matches(MOVIE_BY_ID_PATH_REGEX)) {
                 int id = Integer.parseInt(path.substring(path.lastIndexOf("/") + 1));
 
-                if (method.equalsIgnoreCase("GET")) {
+                if (method.equalsIgnoreCase(GET)) {
                     Optional<Movie> movie = store.getById(id);
                     if (movie.isPresent()) {
-                        sendJson(ex, 200, gson.toJson(movie.get()));
+                        sendJson(ex, OK, gson.toJson(movie.get()));
                     } else {
                         ErrorResponse error = new ErrorResponse(
-
                                 "Not Found",
-                                List.of("Фильм с id=" + id + " не найден")
+                                List.of("Фильм с id = " + id + " не найден")
                         );
-                        sendJson(ex, 404, gson.toJson(error));
+                        sendJson(ex, NOT_FOUND, gson.toJson(error));
                     }
-                } else if (method.equalsIgnoreCase("DELETE")) {
-                    boolean deleted = store.delete(id);
-                    if (deleted) {
+                } else if (method.equalsIgnoreCase(DELETE)) {
+                    if (store.delete(id)) {
                         sendNoContent(ex);
                     } else {
                         ErrorResponse error = new ErrorResponse(
                                 "Not Found",
-                                List.of("Фильм с id=" + id + " не найден")
+                                List.of("Фильм с id = " + id + " не найден")
                         );
-                        sendJson(ex, 404, gson.toJson(error));
+                        sendJson(ex, NOT_FOUND, gson.toJson(error));
                     }
                 } else {
-                    ex.sendResponseHeaders(405, -1); // Method Not Allowed
+                    ex.sendResponseHeaders(METHOD_NOT_ALLOWED, -1);
                 }
-            } else {
-                ex.sendResponseHeaders(404, -1); // Not Found
+                return;
             }
+            ex.sendResponseHeaders(NOT_FOUND, -1);
+
         } catch (Exception e) {
             ErrorResponse error = new ErrorResponse(
                     "Internal Server Error",
                     List.of(e.getMessage())
             );
-            sendJson(ex, 500, gson.toJson(error));
+            sendJson(ex, INTERNAL_SERVER_ERROR, gson.toJson(error));
         }
     }
 }

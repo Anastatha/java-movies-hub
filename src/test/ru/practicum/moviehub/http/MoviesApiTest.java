@@ -15,10 +15,10 @@ import java.time.Duration;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static ru.practicum.moviehub.http.HttpConstants.*;
 
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
-public class MoviesApiTest {
-
+class MoviesApiTest {
     private static final String BASE_URL = "http://localhost:8080";
 
     private MoviesServer server;
@@ -39,27 +39,35 @@ public class MoviesApiTest {
         gson = new Gson();
     }
 
+    @AfterAll
+    void afterAll() {
+        server.stop();
+    }
+
     @BeforeEach
     void beforeEach() {
         store.clear();
     }
 
-    @AfterAll
-    void afterAll() {
-        server.stop();
+    private void assertJsonContentType(HttpResponse<?> response) {
+        assertEquals(
+                "application/json; charset=UTF-8",
+                response.headers().firstValue("Content-Type").orElse("")
+        );
     }
 
     @Test
     void getMovies_whenEmpty_returnsEmptyArray() throws Exception {
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
 
-        assertEquals(200, response.statusCode());
+        assertEquals(OK, response.statusCode());
+        assertJsonContentType(response);
 
         List<Movie> movies =
                 gson.fromJson(response.body(), new ListOfMoviesTypeToken().getType());
@@ -74,11 +82,14 @@ public class MoviesApiTest {
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
+
+        assertEquals(OK, response.statusCode());
+        assertJsonContentType(response);
 
         List<Movie> movies =
                 gson.fromJson(response.body(), new ListOfMoviesTypeToken().getType());
@@ -94,11 +105,14 @@ public class MoviesApiTest {
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies?year=2020"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "?year=2020"))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
+
+        assertEquals(OK, response.statusCode());
+        assertJsonContentType(response);
 
         List<Movie> movies =
                 gson.fromJson(response.body(), new ListOfMoviesTypeToken().getType());
@@ -112,11 +126,13 @@ public class MoviesApiTest {
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies?year=1990"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "?year=1990"))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
+
+        assertEquals(200, response.statusCode());
 
         List<Movie> movies =
                 gson.fromJson(response.body(), new ListOfMoviesTypeToken().getType());
@@ -124,23 +140,23 @@ public class MoviesApiTest {
         assertTrue(movies.isEmpty());
     }
 
-
     @Test
-    void postMovie_whenValid_returnsCreatedMovie() throws Exception {
+    void postMovie_whenValid_returnsMovie() throws Exception {
         JsonObject json = new JsonObject();
         json.addProperty("title", "Avatar");
         json.addProperty("year", 2009);
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(json.toString()))
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
 
-        assertEquals(201, response.statusCode());
+        assertEquals(OK, response.statusCode());
+        assertJsonContentType(response);
 
         Movie movie = gson.fromJson(response.body(), Movie.class);
         assertEquals("Avatar", movie.title());
@@ -156,7 +172,7 @@ public class MoviesApiTest {
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH))
                         .header("Content-Type", "application/json")
                         .POST(HttpRequest.BodyPublishers.ofString(json.toString()))
                         .build(),
@@ -167,14 +183,13 @@ public class MoviesApiTest {
         assertTrue(response.body().contains("title"));
     }
 
-
     @Test
     void getMovieById_whenExists_returnsMovie() throws Exception {
         Movie movie = store.add("Interstellar", 2014);
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies/" + movie.id()))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "/" + movie.id()))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
@@ -184,13 +199,14 @@ public class MoviesApiTest {
 
         Movie result = gson.fromJson(response.body(), Movie.class);
         assertEquals("Interstellar", result.title());
+        assertEquals(2014, result.year());
     }
 
     @Test
     void getMovieById_whenNotExists_returns404() throws Exception {
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies/999"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "/999"))
                         .GET()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
@@ -199,14 +215,13 @@ public class MoviesApiTest {
         assertEquals(404, response.statusCode());
     }
 
-
     @Test
     void deleteMovie_whenExists_returns204() throws Exception {
         Movie movie = store.add("Titanic", 1997);
 
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies/" + movie.id()))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "/" + movie.id()))
                         .DELETE()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
@@ -220,12 +235,26 @@ public class MoviesApiTest {
     void deleteMovie_whenNotExists_returns404() throws Exception {
         HttpResponse<String> response = client.send(
                 HttpRequest.newBuilder()
-                        .uri(URI.create(BASE_URL + "/movies/123"))
+                        .uri(URI.create(BASE_URL + MOVIES_PATH + "/123"))
                         .DELETE()
                         .build(),
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
         );
 
-        assertEquals(404, response.statusCode());
+        assertEquals(NOT_FOUND, response.statusCode());
+        assertJsonContentType(response);
+    }
+
+    @Test
+    void deleteMovies_withoutId_returns405() throws Exception {
+        HttpResponse<String> response = client.send(
+                HttpRequest.newBuilder()
+                        .uri(URI.create(BASE_URL + MOVIES_PATH))
+                        .DELETE()
+                        .build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8)
+        );
+
+        assertEquals(METHOD_NOT_ALLOWED, response.statusCode());
     }
 }
